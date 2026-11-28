@@ -2,6 +2,7 @@ name: Release
 
 # Publish to PyPI when a version tag is pushed, e.g. `git tag v0.1.1 && git push origin v0.1.1`.
 # Uses PyPI Trusted Publishing (OIDC) — no API token is stored in the repo.
+# After publishing, creates a GitHub release for the tag with the wheel and sdist attached.
 on:
   push:
     tags:
@@ -46,3 +47,29 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    # Runs after PyPI so the release only appears once the package is installable,
+    # and attaches the exact files that were published there.
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to create the release and upload assets
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create GitHub release with dist files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # If a release was already written by hand (or this is a re-run), keep its
+          # notes and just (re)attach the files; otherwise create one with generated notes.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag
+          fi
